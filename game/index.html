@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kestrel Post</title>
+<style>
+  body {
+    margin: 0;
+    height: 100vh;
+    background: #102637;
+    display: grid;
+    place-items: center;
+  }
+  canvas {
+    width: min(100vw, 160vh);
+    touch-action: none;
+  }
+</style>
+<canvas width="1280" height="800" aria-label="Kestrel Post flight simulator"></canvas>
+<script>
+const screenCanvas = document.querySelector('canvas')
+const ctx = screenCanvas.getContext('2d')
+const preview = new URLSearchParams(location.search).get('shot')
+let still = Boolean(preview)
+</script>
+<script src="src/flight.js"></script>
+<script src="src/valley.js"></script>
+<script src="src/kestrel.js"></script>
+<script src="src/instruments.js"></script>
+<script>
+launch(preview==='land' ? 2 : 0)
+switch (preview) {
+  case 'fly':
+    Object.assign(plane,{ roll:.14, fuel:87, power:.72 })
+    break
+  case 'land':
+    Object.assign(plane,{ z:465, alt:29, climb:-3, fuel:44 })
+    break
+  case 'end':
+    Object.assign(plane,{ gate:route.length, score:5600, fuel:48, clock:67 })
+    debrief()
+    break
+  default:
+    mode = 'title'
+}
+
+let engine
+let volume
+let sound
+let silent = false
+let previous = performance.now()
+
+function engage(event) {
+  if (still) {
+    still = false
+    previous = performance.now()
+    requestAnimationFrame(tick)
+  }
+  if (event.code==='KeyM' && !event.repeat) silent = !silent
+  if (sound || !window.AudioContext) return
+  sound = new AudioContext()
+  volume = sound.createGain()
+  volume.gain.value = 0
+  engine = sound.createOscillator()
+  engine.type = 'triangle'
+  engine.connect(volume)
+  volume.connect(sound.destination)
+  engine.start()
+}
+
+function tick(now) {
+  let remaining = Math.min(.06,(now-previous)/1000)
+  previous = now
+  while (!still && mode==='fly' && remaining>0) {
+    const step = Math.min(remaining,1/90)
+    simulate(step)
+    remaining -= step
+  }
+  if (sound) {
+    const rpm = 37 + plane.power*57 + sin(plane.clock*18)*2
+    const level = !silent && mode==='fly' && plane.fuel ? .06 : 0
+    engine.frequency.setTargetAtTime(rpm,sound.currentTime,.04)
+    volume.gain.setTargetAtTime(level,sound.currentTime,.06)
+  }
+  paintWorld()
+  paintKestrel()
+  paintInstruments()
+  if (!still) requestAnimationFrame(tick)
+}
+window.addEventListener('keydown',engage,true)
+window.addEventListener('pointerdown',engage,true)
+screenCanvas.addEventListener('wheel',event => {
+  if (mode !== 'fly' || plane.grounded || event.ctrlKey) return
+  event.preventDefault()
+  engage(event)
+  const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY*32
+  const adjustment = limit(pixels/1800,-.08,.08)
+  plane.power = limit(plane.power-adjustment,0,1)
+}, { passive: false })
+
+document.addEventListener('visibilitychange',() => {
+  if (document.hidden && mode === 'fly' && !still) {
+    mode = 'pause'
+    releaseStick()
+    pressed = {}
+    if (sound) volume.gain.setTargetAtTime(0,sound.currentTime,.02)
+  }
+})
+tick(previous)
+</script>
+</html>
